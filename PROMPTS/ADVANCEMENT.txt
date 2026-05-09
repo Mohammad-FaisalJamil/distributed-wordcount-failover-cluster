@@ -1,0 +1,545 @@
+ADVANCEMENT
+
+PROMPT :
+
+advance modification
+How can I modify the Master script so that if Worker 2 is down, it automatically sends that data chunk to Worker 3?
+guide me step by step
+
+its like if any worker is down it must sends data to other if worker3 then to worker 1
+
+RESPONSE :
+
+Great — so you want **circular failover**. If a worker is down, it rolls over to the next one in the ring, wrapping around if needed.
+
+---
+
+## The Logic You Want
+
+```
+worker1 DOWN  →  try worker2  →  if also down, try worker3
+worker2 DOWN  →  try worker3  →  if also down, try worker1
+worker3 DOWN  →  try worker1  →  if also down, try worker2
+```
+
+Like a ring — always go to the **next** worker clockwise, wrapping around.
+
+---
+
+## Step 1 — Only `master.py` Needs to Change
+
+No changes to `worker.py`, `docker-compose.yml` (except simulating a crash), or anything else. Only replace the `distribute_with_failover` function logic in `master.py`.
+
+Replace your entire `master.py` with this:
+
+```python
+import os, sys, time, socket, requests
+from collections import Counter
+
+# ── CONFIG ────────────────────────────────────────────────────────────────
+DATA_FILE    = "/data/data.csv"
+WORKERS      = {
+    "worker1": "http://worker1:5000",
+    "worker2": "http://worker2:5000",
+    "worker3": "http://worker3:5000",
+}
+WORKER_NAMES = list(WORKERS.keys())   # fixed order for ring: [w1, w2, w3]
+RETRY_LIMIT  = 10
+RETRY_DELAY  = 3
+# ──────────────────────────────────────────────────────────────────────────
+
+
+def banner(title):
+    print("\n" + "═" * 58)
+    print(f"  {title}")
+    print("═" * 58)
+
+
+# ── PHASE 0: health check ─────────────────────────────────────────────────
+def check_worker_health():
+    banner("PHASE 0 — HEALTH CHECK  (Circular Failover Enabled)")
+    alive = {}
+    dead  = {}
+
+    for name, url in WORKERS.items():
+        success = False
+        for attempt in range(1, RETRY_LIMIT + 1):
+            try:
+                r = requests.get(f"{url}/health", timeout=3)
+                if r.status_code == 200:
+                    alive[name] = url
+                    print(f"  ✅  {name} is UP   ({url})")
+                    success = True
+                    break
+            except requests.exceptions.ConnectionError:
+                pass
+            print(f"  ⏳  {name} attempt {attempt}/{RETRY_LIMIT} — retrying in {RETRY_DELAY}s...")
+            time.sleep(RETRY_DELAY)
+
+        if not success:
+            dead[name] = url
+            print(f"  ❌  {name} is DOWN")
+
+    if not alive:
+        print("\n  💀  ALL workers are down. Cannot proceed.")
+        sys.exit(1)
+
+    print(f"\n  🟢  Alive : {list(alive.keys())}")
+    print(f"  🔴  Dead  : {list(dead.keys()) if dead else 'None'}")
+    return alive, dead
+
+
+# ── PHASE 1: read + split ─────────────────────────────────────────────────
+def read_and_split(filepath, num_chunks):
+    banner("PHASE 1 — READ & SPLIT FILE")
+    if not os.path.exists(filepath):
+        print(f"  ❌ File not found: {filepath}")
+        sys.exit(1)
+
+    with open(filepath, "r", encoding="utf-8", errors="replace") as f:
+        lines = f.readlines()
+
+    header    = lines[0]
+    data_rows = lines[1:]
+    total     = len(data_rows)
+    size      = total // num_chunks
+    remainder = total  % num_chunks
+
+    print(f"  📂  File         : {filepath}")
+    print(f"  📊  Total rows   : {total}")
+    print(f"  ✂️   Chunks       : {num_chunks}  (~{size} rows each)")
+
+    chunks, start = [], 0
+    for i in range(num_chunks):
+        end = start + size + (remainder if i == num_chunks - 1 else 0)
+        chunks.append(data_rows[start:end])
+        start = end
+
+    return header, chunks
+
+
+# ── HELPER: send one chunk to one worker ──────────────────────────────────
+def send_chunk(worker_name, worker_url, chunk_id, header, chunk_lines):
+    payload = header + "".join(chunk_lines)
+    try:
+        r = requests.post(
+            f"{worker_url}/receive_chunk",
+            json={"chunk_id": chunk_id, "chunk_data": payload},
+            timeout=30
+        )
+        result = r.json()
+        print(f"  ✅  {worker_name} accepted chunk #{chunk_id}"
+              f"  ({result['total_words']:,} words mapped)")
+        return True
+    except Exception as e:
+        print(f"  ❌  {worker_name} FAILED — {e}")
+        return False
+
+
+# ── PHASE 2: circular failover distributor ───────────────────────────────
+def distribute_with_circular_failover(header, chunks, alive, dead):
+    banner("PHASE 2 — MAP  (Circular Failover Distribution)")
+
+    # Print the ring so it's clear in the logs
+    ring_display = " → ".join(WORKER_NAMES) + " → (back to worker1)"
+    print(f"  🔁  Failover ring : {ring_display}\n")
+
+    chunk_assignment = {}   # chunk_id → worker_name that handled it
+
+    for i, chunk_lines in enumerate(chunks):
+        chunk_id      = i + 1
+        original_name = WORKER_NAMES[i]
+
+        print(f"  📦  Chunk #{chunk_id}  |  original owner → {original_name}"
+              f"  |  {len(chunk_lines)} rows")
+
+        # Build the priority list for this chunk:
+        # start at the original worker, go around the ring
+        ring_order = []
+        start_idx  = WORKER_NAMES.index(original_name)
+        for offset in range(len(WORKER_NAMES)):
+            candidate = WORKER_NAMES[(start_idx + offset) % len(WORKER_NAMES)]
+            ring_order.append(candidate)
+
+        # ring_order for chunk owned by worker2 → [worker2, worker3, worker1]
+        print(f"         Failover order  : {' → '.join(ring_order)}")
+
+        assigned = False
+        for attempt_num, candidate in enumerate(ring_order):
+            if candidate not in alive:
+                reason = "DOWN"
+                print(f"         ⛔  {candidate} is {reason} — skipping")
+                continue
+
+            if attempt_num == 0:
+                print(f"         📤  Sending to {candidate} (primary)...")
+            else:
+                print(f"         🔄  Failing over to {candidate} (circular fallback #{attempt_num})...")
+
+            ok = send_chunk(candidate, alive[candidate],
+                            chunk_id, header, chunk_lines)
+            if ok:
+                chunk_assignment[chunk_id] = candidate
+                assigned = True
+                break
+
+        if not assigned:
+            print(f"         💀  Chunk #{chunk_id} LOST — no alive worker in ring!")
+            chunk_assignment[chunk_id] = None
+
+        print()   # blank line between chunks
+
+    # ── Assignment summary table ──────────────────────────────────────────
+    print("  " + "─" * 52)
+    print(f"  {'Chunk':<8} {'Original Owner':<18} {'Handled By':<18} {'Note'}")
+    print("  " + "─" * 52)
+    for cid, handled_by in chunk_assignment.items():
+        original = WORKER_NAMES[cid - 1]
+        if handled_by is None:
+            note = "💀 LOST"
+            handled_by_str = "NONE"
+        elif handled_by != original:
+            note = f"🔄 failed over from {original}"
+            handled_by_str = handled_by
+        else:
+            note = "✅ normal"
+            handled_by_str = handled_by
+        print(f"  #{cid:<7} {original:<18} {handled_by_str:<18} {note}")
+    print("  " + "─" * 52)
+
+    return chunk_assignment
+
+
+# ── PHASE 3: reduce ────────────────────────────────────────────────────────
+def reduce_results(alive):
+    banner("PHASE 3 — REDUCE  (collect results from alive workers)")
+    global_counts = Counter()
+    total_words   = 0
+
+    for name, url in alive.items():
+        try:
+            r    = requests.get(f"{url}/get_result", timeout=10)
+            data = r.json()
+
+            if data.get("status") == "no_data":
+                print(f"  ⚠️   {name} has no data")
+                continue
+
+            global_counts += Counter(data["word_counts"])
+            total_words   += data["total_words"]
+
+            print(f"\n  📥  {name}")
+            print(f"       Words in chunk  : {data['total_words']:>8,}")
+            print(f"       Unique in chunk : {data['unique_words']:>8,}")
+
+        except Exception as e:
+            print(f"  ❌  Could not reach {name}: {e}")
+
+    return global_counts, total_words
+
+
+# ── DISPLAY FINAL ──────────────────────────────────────────────────────────
+def display_final(global_counts, total_words, alive, dead):
+    banner("FINAL REDUCED RESULT")
+    print(f"  📊  Total words processed         : {total_words:,}")
+    print(f"  📚  Total unique words (global)   : {len(global_counts):,}")
+    print(f"  🟢  Workers that contributed      : {list(alive.keys())}")
+    if dead:
+        print(f"  🔴  Workers that were DOWN        : {list(dead.keys())}")
+
+    top20 = global_counts.most_common(20)
+    print(f"\n  🏆  Top 20 most frequent words:")
+    print(f"  {'Rank':<6} {'Word':<20} {'Count':>8}")
+    print(f"  {'─'*6} {'─'*20} {'─'*8}")
+    for rank, (word, count) in enumerate(top20, 1):
+        bar = "█" * min(count // 500, 30)
+        print(f"  {rank:<6} {word:<20} {count:>8,}  {bar}")
+
+    banner("CLUSTER JOB COMPLETE ✅")
+    print("  Master node staying alive...\n")
+
+
+# ── MAIN ──────────────────────────────────────────────────────────────────
+def main():
+    hostname = socket.gethostname()
+    ip       = socket.gethostbyname(hostname)
+    banner(f"HADOOP-LIKE MASTER NODE  |  {hostname}  |  {ip}")
+
+    alive, dead            = check_worker_health()
+    header, chunks         = read_and_split(DATA_FILE, num_chunks=len(WORKERS))
+    chunk_assignment       = distribute_with_circular_failover(header, chunks, alive, dead)
+
+    print("\n  ⏳  Waiting 3s for workers to finish mapping...")
+    time.sleep(3)
+
+    global_counts, total_words = reduce_results(alive)
+    display_final(global_counts, total_words, alive, dead)
+
+    while True:
+        time.sleep(60)
+
+
+if __name__ == "__main__":
+    main()
+```
+
+---
+
+## Step 2 — Simulate Different Workers Being Down
+
+Open `docker-compose.yml` and change whichever worker you want to simulate as crashed. Use this crash command block — just swap the worker name:
+
+**To kill worker2:**
+```yaml
+  worker2:
+    command: >
+      bash -c "
+        pip install -q flask requests &&
+        echo '=== WORKER 2 STARTED ===' &&
+        echo '[WORKER2] 💀 Simulating crash...' &&
+        exit 1
+      "
+```
+
+**To kill worker3:**
+```yaml
+  worker3:
+    command: >
+      bash -c "
+        pip install -q flask requests &&
+        echo '=== WORKER 3 STARTED ===' &&
+        echo '[WORKER3] 💀 Simulating crash...' &&
+        exit 1
+      "
+```
+
+**To kill worker1:**
+```yaml
+  worker1:
+    command: >
+      bash -c "
+        pip install -q flask requests &&
+        echo '=== WORKER 1 STARTED ===' &&
+        echo '[WORKER1] 💀 Simulating crash...' &&
+        exit 1
+      "
+```
+
+---
+
+## Step 3 — Test All 3 Scenarios
+
+### Scenario A — worker2 is DOWN
+```bash
+docker compose down && docker compose up -d
+docker logs hadoop-master
+```
+Expected:
+```
+  Failover ring : worker1 → worker2 → worker3 → (back to worker1)
+
+  Chunk #2  |  original owner → worker2
+         Failover order  : worker2 → worker3 → worker1
+         ⛔  worker2 is DOWN — skipping
+         🔄  Failing over to worker3 (circular fallback #1)...
+         ✅  worker3 accepted chunk #2
+
+  #1       worker1            worker1            ✅ normal
+  #2       worker2            worker3            🔄 failed over from worker2
+  #3       worker3            worker3            ✅ normal
+```
+
+---
+
+### Scenario B — worker3 is DOWN
+```
+  Chunk #3  |  original owner → worker3
+         Failover order  : worker3 → worker1 → worker2
+         ⛔  worker3 is DOWN — skipping
+         🔄  Failing over to worker1 (circular fallback #1)...
+         ✅  worker1 accepted chunk #3
+
+  #3       worker3            worker1            🔄 failed over from worker3
+```
+
+---
+
+### Scenario C — worker1 is DOWN
+```
+  Chunk #1  |  original owner → worker1
+         Failover order  : worker1 → worker2 → worker3
+         ⛔  worker1 is DOWN — skipping
+         🔄  Failing over to worker2 (circular fallback #1)...
+         ✅  worker2 accepted chunk #1
+
+  #1       worker1            worker2            🔄 failed over from worker1
+```
+
+---
+
+### Scenario D — TWO workers DOWN (stress test)
+
+Crash both worker1 and worker2 — worker3 handles all 3 chunks alone:
+```
+  #1       worker1            worker3            🔄 failed over from worker1
+  #2       worker2            worker3            🔄 failed over from worker2
+  #3       worker3            worker3            ✅ normal
+```
+
+---
+
+## Step 4 — Restore All Workers After Testing
+
+Put all three workers back to normal in `docker-compose.yml`:
+```yaml
+    command: >
+      bash -c "
+        pip install -q flask requests &&
+        echo '=== WORKER N STARTED ===' &&
+        python3 worker.py workerN
+      "
+```
+
+---
+
+## The Circular Ring Logic Explained
+
+```
+WORKER_NAMES = [worker1, worker2, worker3]
+
+Chunk owned by worker2 (index 1):
+  offset 0 → (1+0) % 3 = index 1 → worker2   ← try first
+  offset 1 → (1+1) % 3 = index 2 → worker3   ← try second
+  offset 2 → (1+2) % 3 = index 0 → worker1   ← try third
+
+Chunk owned by worker3 (index 2):
+  offset 0 → (2+0) % 3 = index 2 → worker3   ← try first
+  offset 1 → (2+1) % 3 = index 0 → worker1   ← try second  (wraps!)
+  offset 2 → (2+2) % 3 = index 1 → worker2   ← try third
+```
+
+The `% len(WORKERS_NAMES)` is what creates the wrap-around. This is the same consistent hashing concept used in real distributed systems like Apache Cassandra and Hadoop YARN. Let me know what output you get!
+
+----------------------------------------------------------------------------------------------------------------------------------
+----------------------------------------------------------------------------------------------------------------------------------
+
+ERROR 
+
+PS E:\BigData_Assignment\hadoop-cluster> docker compose down                        
+service "worker2" has neither an image nor a build context specified: invalid compose project
+What's next:
+    Debug this Compose error with Gordon → docker ai "help me fix this compose error"
+
+SOLUTION
+
+The error means your `docker-compose.yml` has a broken `worker2` block — likely the `command` is malformed or the `image` line got accidentally deleted while editing.
+
+---
+
+## Step 1 — Check Your Current `docker-compose.yml`
+
+Open the file and look at the worker2 section. It probably looks broken like this:
+
+```yaml
+  worker2:          ← missing image, volumes, networks under it
+    command: >
+      bash -c "exit 1"
+```
+
+---
+
+## Step 2 — Replace Your Entire `docker-compose.yml`
+
+This is the **complete, clean file** with worker2 simulating a crash. Just copy-paste the whole thing:
+
+```yaml
+networks:
+  hadoop_net:
+    driver: bridge
+
+services:
+
+  master:
+    image: python:3.11-slim
+    container_name: hadoop-master
+    hostname: master
+    networks:
+      - hadoop_net
+    volumes:
+      - ./scripts:/scripts
+      - ./data.csv:/data/data.csv
+    working_dir: /scripts
+    command: >
+      bash -c "
+        pip install -q flask requests &&
+        echo '=== MASTER NODE STARTED ===' &&
+        sleep 15 &&
+        python3 -u master.py 2>&1
+      "
+
+  worker1:
+    image: python:3.11-slim
+    container_name: hadoop-worker1
+    hostname: worker1
+    networks:
+      - hadoop_net
+    volumes:
+      - ./scripts:/scripts
+    working_dir: /scripts
+    command: >
+      bash -c "
+        pip install -q flask requests &&
+        echo '=== WORKER 1 STARTED ===' &&
+        python3 -u worker.py worker1
+      "
+
+  worker2:
+    image: python:3.11-slim
+    container_name: hadoop-worker2
+    hostname: worker2
+    networks:
+      - hadoop_net
+    volumes:
+      - ./scripts:/scripts
+    working_dir: /scripts
+    command: >
+      bash -c "
+        pip install -q flask requests &&
+        echo '=== WORKER 2 STARTED ===' &&
+        echo '[WORKER2] Simulating crash...' &&
+        exit 1
+      "
+
+  worker3:
+    image: python:3.11-slim
+    container_name: hadoop-worker3
+    hostname: worker3
+    networks:
+      - hadoop_net
+    volumes:
+      - ./scripts:/scripts
+    working_dir: /scripts
+    command: >
+      bash -c "
+        pip install -q flask requests &&
+        echo '=== WORKER 3 STARTED ===' &&
+        python3 -u worker.py worker3
+      "
+```
+
+---
+
+## Step 3 — Run It
+
+```bash
+docker compose down
+docker compose up
+```
+
+Then in a new terminal:
+
+```bash
+docker logs hadoop-master
+```
+
+You should see worker2 fail and chunk #2 automatically roll over to worker3. Share the output when done!

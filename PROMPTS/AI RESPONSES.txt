@@ -1,0 +1,1065 @@
+AI RESPONSES
+
+QUERY
+
+Guide me properly so i can manually perform the following task I need to simulate a Hadoop-like cluster for a university assignment. Provide a docker-compose.yml file that creates 1 Master node and 3 Worker nodes using a Python-based image. Ensure they are on the same bridge network so they can communicate via IP guide me step by step how to perform this
+
+RESPONSE
+
+Here's your complete step-by-step guide to simulate a Hadoop-like cluster using Docker Compose.
+
+---
+
+## Prerequisites
+
+Make sure you have these installed:
+- **Docker Desktop** (includes Docker Compose) → [docker.com/products/docker-desktop](https://www.docker.com/products/docker-desktop)
+- A terminal (PowerShell on Windows, Terminal on Mac/Linux)
+
+Verify installation:
+```bash
+docker --version
+docker compose version
+```
+
+---
+
+## Step 1 — Create Your Project Folder
+
+```bash
+mkdir hadoop-cluster
+cd hadoop-cluster
+```
+
+---
+
+## Step 2 — Create the `docker-compose.yml` File
+
+Inside the `hadoop-cluster` folder, create a file named `docker-compose.yml` and paste this content:
+
+```yaml
+version: "3.8"
+
+networks:
+  hadoop_net:
+    driver: bridge
+
+services:
+
+  master:
+    image: python:3.11-slim
+    container_name: hadoop-master
+    hostname: master
+    networks:
+      - hadoop_net
+    ports:
+      - "8080:8080"   # expose master's port to your host (optional)
+    volumes:
+      - ./scripts:/scripts
+    working_dir: /scripts
+    command: >
+      bash -c "
+        apt-get update -q && apt-get install -y -q iputils-ping net-tools &&
+        echo '=== MASTER NODE STARTED ===' &&
+        python3 master.py
+      "
+    stdin_open: true
+    tty: true
+
+  worker1:
+    image: python:3.11-slim
+    container_name: hadoop-worker1
+    hostname: worker1
+    networks:
+      - hadoop_net
+    volumes:
+      - ./scripts:/scripts
+    working_dir: /scripts
+    command: >
+      bash -c "
+        apt-get update -q && apt-get install -y -q iputils-ping net-tools &&
+        echo '=== WORKER 1 STARTED ===' &&
+        python3 worker.py worker1
+      "
+    depends_on:
+      - master
+
+  worker2:
+    image: python:3.11-slim
+    container_name: hadoop-worker2
+    hostname: worker2
+    networks:
+      - hadoop_net
+    volumes:
+      - ./scripts:/scripts
+    working_dir: /scripts
+    command: >
+      bash -c "
+        apt-get update -q && apt-get install -y -q iputils-ping net-tools &&
+        echo '=== WORKER 2 STARTED ===' &&
+        python3 worker.py worker2
+      "
+    depends_on:
+      - master
+
+  worker3:
+    image: python:3.11-slim
+    container_name: hadoop-worker3
+    hostname: worker3
+    networks:
+      - hadoop_net
+    volumes:
+      - ./scripts:/scripts
+    working_dir: /scripts
+    command: >
+      bash -c "
+        apt-get update -q && apt-get install -y -q iputils-ping net-tools &&
+        echo '=== WORKER 3 STARTED ===' &&
+        python3 worker.py worker3
+      "
+    depends_on:
+      - master
+```
+
+---
+
+## Step 3 — Create the Python Scripts
+
+Create a `scripts/` subfolder:
+
+```bash
+mkdir scripts
+```
+
+### `scripts/master.py` — The Master Node
+
+```python
+import socket
+import time
+
+def main():
+    hostname = socket.gethostname()
+    ip = socket.gethostbyname(hostname)
+    print(f"[MASTER] Running on host: {hostname}, IP: {ip}")
+    print("[MASTER] Waiting for workers to connect...")
+
+    workers = ["worker1", "worker2", "worker3"]
+
+    # Simulate job distribution
+    jobs = ["Task_A", "Task_B", "Task_C", "Task_D", "Task_E", "Task_F"]
+    print(f"\n[MASTER] Distributing {len(jobs)} jobs across {len(workers)} workers...")
+
+    for i, job in enumerate(jobs):
+        assigned_worker = workers[i % len(workers)]
+        print(f"[MASTER] --> {job} assigned to {assigned_worker}")
+        time.sleep(1)
+
+    print("\n[MASTER] All jobs distributed. Cluster is running.")
+
+    # Resolve worker IPs
+    print("\n[MASTER] Resolving worker IPs:")
+    for w in workers:
+        try:
+            worker_ip = socket.gethostbyname(w)
+            print(f"  {w} -> {worker_ip}")
+        except Exception as e:
+            print(f"  {w} -> ERROR: {e}")
+
+    print("\n[MASTER] Master node staying alive...")
+    while True:
+        time.sleep(60)
+
+if __name__ == "__main__":
+    main()
+```
+
+### `scripts/worker.py` — The Worker Nodes
+
+```python
+import socket
+import sys
+import time
+
+def main():
+    worker_name = sys.argv[1] if len(sys.argv) > 1 else "worker_unknown"
+    hostname = socket.gethostname()
+    ip = socket.gethostbyname(hostname)
+
+    print(f"[{worker_name.upper()}] Started | Hostname: {hostname} | IP: {ip}")
+    print(f"[{worker_name.upper()}] Registered with master. Waiting for tasks...")
+
+    # Simulate receiving and processing tasks
+    task_count = 0
+    while True:
+        task_count += 1
+        print(f"[{worker_name.upper()}] Processing task #{task_count}...")
+        time.sleep(10)
+
+if __name__ == "__main__":
+    main()
+```
+
+---
+
+## Step 4 — Your Final Folder Structure
+
+Make sure it looks like this before running:
+
+```
+hadoop-cluster/
+├── docker-compose.yml
+└── scripts/
+    ├── master.py
+    └── worker.py
+```
+
+---
+
+## Step 5 — Start the Cluster
+
+```bash
+docker compose up --build
+```
+
+You'll see all 4 nodes boot up and start logging output in the terminal.
+
+---
+
+## Step 6 — Useful Commands
+
+| Task | Command |
+|---|---|
+| Run in background | `docker compose up -d` |
+| View logs | `docker compose logs -f` |
+| View only master logs | `docker compose logs -f master` |
+| Shell into master | `docker exec -it hadoop-master bash` |
+| Shell into worker1 | `docker exec -it hadoop-worker1 bash` |
+| Stop the cluster | `docker compose down` |
+| Stop + remove volumes | `docker compose down -v` |
+
+---
+
+## Step 7 — Test Network Communication
+
+Once running, open a new terminal and shell into the master:
+
+```bash
+docker exec -it hadoop-master bash
+```
+
+Then ping the workers by hostname (DNS is automatic on bridge networks):
+
+```bash
+ping worker1
+ping worker2
+ping worker3
+```
+
+They will resolve because Docker's built-in DNS maps container **hostnames → IPs** on the same bridge network automatically.
+
+---
+
+## How It Works (for your assignment writeup)
+
+| Concept | Docker Implementation |
+|---|---|
+| **NameNode (Master)** | `master` container — distributes tasks |
+| **DataNodes (Workers)** | `worker1/2/3` containers — receive and process tasks |
+| **Private Network** | `hadoop_net` bridge — containers talk via hostname/IP |
+| **Shared Storage** | `./scripts` volume mounted into all containers |
+| **Service Discovery** | Docker's internal DNS resolves hostnames automatically |
+
+This gives you a fully functional simulated Hadoop cluster topology. Let me know if you need to add MapReduce simulation, a web dashboard, or any other feature!
+
+----------------------------------------------------------------------------------------------------------------------------------------------
+----------------------------------------------------------------------------------------------------------------------------------------------
+
+QUERY 2
+
+The Logic: The Master node reads a large CSV or text file, divides it by the number of workers, and sends each piece over the network.
+
+Write a Python script for the Master node. It should: 1. Take a large text file. 2. Split it into 3 chunks. 3. Send each chunk to a specific Worker node IP address using Python’s flask or requests library
+
+also provide me most suitable link to the text file or csv so i can download the data there first 
+
+guide me as you do before step by step
+
+RESPONSES
+
+Here's your complete step-by-step guide for the Master-Worker file distribution system.
+
+---
+
+## 📥 Step 1 — Download the Dataset
+
+Use this real-world dataset from Kaggle — it's a large, clean CSV perfect for this assignment:
+
+**🔗 [Netflix Movies and TV Shows — Kaggle](https://www.kaggle.com/datasets/shivamb/netflix-shows)**
+→ File: `netflix_titles.csv` (~3MB, 8,800+ rows)
+
+**Alternative (no login needed):**
+**🔗 [NYC Open Data — 311 Service Requests](https://data.cityofnewyork.us/api/views/erm2-nwe9/rows.csv?accessType=DOWNLOAD)**
+→ Direct download link, ~500MB CSV, massive for chunking
+
+**Easiest for testing (instant, no account):**
+```
+https://people.sc.fsu.edu/~jburkardt/data/csv/addresses.csv
+```
+
+For a properly large file, use this direct link in your terminal:
+```bash
+curl -L "https://raw.githubusercontent.com/datasciencedojo/datasets/master/titanic.csv" -o data.csv
+```
+
+Or download any CSV and rename it `data.csv` and place it in your project folder.
+
+---
+
+## 📁 Step 2 — Updated Folder Structure
+
+Your project should now look like this:
+
+```
+hadoop-cluster/
+├── docker-compose.yml
+├── data.csv                  ← your downloaded file goes here
+└── scripts/
+    ├── master.py             ← REPLACE with new version below
+    ├── worker.py             ← REPLACE with new version below
+    └── requirements.txt      ← NEW file
+```
+
+---
+
+## Step 3 — Create `scripts/requirements.txt`
+
+```
+flask
+requests
+```
+
+---
+
+## Step 4 — New `scripts/worker.py` (Flask HTTP Server)
+
+Each worker runs a Flask server that **listens** for chunks sent by the master.
+
+```python
+import sys
+import os
+import socket
+from flask import Flask, request, jsonify
+
+app = Flask(__name__)
+
+worker_name = sys.argv[1] if len(sys.argv) > 1 else "worker_unknown"
+received_chunks = []
+
+@app.route("/health", methods=["GET"])
+def health():
+    """Master calls this to confirm worker is alive."""
+    return jsonify({"status": "alive", "worker": worker_name}), 200
+
+@app.route("/receive_chunk", methods=["POST"])
+def receive_chunk():
+    """Master sends a CSV chunk to this endpoint."""
+    data = request.get_json()
+    chunk_id   = data.get("chunk_id")
+    chunk_data = data.get("chunk_data")
+    total_rows = len(chunk_data.strip().split("\n"))
+
+    received_chunks.append({
+        "chunk_id": chunk_id,
+        "rows": total_rows
+    })
+
+    print(f"\n[{worker_name.upper()}] ✅ Received chunk #{chunk_id}")
+    print(f"[{worker_name.upper()}]    Rows in this chunk : {total_rows}")
+    print(f"[{worker_name.upper()}]    Preview (first 2 rows):")
+    for line in chunk_data.strip().split("\n")[:2]:
+        print(f"       {line}")
+
+    # --- Simulate processing (word count / row analysis) ---
+    word_count = sum(len(row.split(",")) for row in chunk_data.strip().split("\n"))
+    print(f"[{worker_name.upper()}]    Word/cell count    : {word_count}")
+
+    return jsonify({
+        "status":    "success",
+        "worker":    worker_name,
+        "chunk_id":  chunk_id,
+        "rows_recv": total_rows
+    }), 200
+
+if __name__ == "__main__":
+    hostname = socket.gethostname()
+    ip       = socket.gethostbyname(hostname)
+    print(f"\n[{worker_name.upper()}] 🚀 Worker node starting...")
+    print(f"[{worker_name.upper()}]    Hostname : {hostname}")
+    print(f"[{worker_name.upper()}]    IP       : {ip}")
+    print(f"[{worker_name.upper()}]    Listening on port 5000...\n")
+    app.run(host="0.0.0.0", port=5000, debug=False)
+```
+
+---
+
+## Step 5 — New `scripts/master.py` (Splits & Sends File)
+
+```python
+import os
+import sys
+import time
+import socket
+import requests
+
+# ─── CONFIG ──────────────────────────────────────────────────────────────────
+DATA_FILE    = "/data/data.csv"      # mounted from host
+WORKERS      = {
+    "worker1": "http://worker1:5000",
+    "worker2": "http://worker2:5000",
+    "worker3": "http://worker3:5000",
+}
+RETRY_LIMIT  = 10   # how many times to retry worker health check
+RETRY_DELAY  = 3    # seconds between retries
+# ─────────────────────────────────────────────────────────────────────────────
+
+def wait_for_workers():
+    """Poll each worker's /health endpoint until all are up."""
+    print("\n[MASTER] ⏳ Waiting for all workers to become ready...")
+    for name, url in WORKERS.items():
+        for attempt in range(1, RETRY_LIMIT + 1):
+            try:
+                r = requests.get(f"{url}/health", timeout=3)
+                if r.status_code == 200:
+                    print(f"[MASTER] ✅ {name} is UP ({url})")
+                    break
+            except requests.exceptions.ConnectionError:
+                pass
+            print(f"[MASTER] ⏳ {name} not ready yet (attempt {attempt}/{RETRY_LIMIT}), retrying in {RETRY_DELAY}s...")
+            time.sleep(RETRY_DELAY)
+        else:
+            print(f"[MASTER] ❌ {name} never responded. Exiting.")
+            sys.exit(1)
+    print("[MASTER] 🎉 All workers are ready!\n")
+
+
+def read_and_split_file(filepath, num_chunks):
+    """
+    Read a CSV file, keep the header, split remaining rows into equal chunks.
+    Returns: (header_line, [chunk1_lines, chunk2_lines, chunk3_lines])
+    """
+    print(f"[MASTER] 📂 Reading file: {filepath}")
+    with open(filepath, "r", encoding="utf-8", errors="replace") as f:
+        lines = f.readlines()
+
+    header    = lines[0]           # first line = CSV header
+    data_rows = lines[1:]          # the rest are data rows
+
+    total_rows = len(data_rows)
+    chunk_size = total_rows // num_chunks
+    remainder  = total_rows  % num_chunks
+
+    print(f"[MASTER] 📊 Total data rows : {total_rows}")
+    print(f"[MASTER] ✂️  Chunk size      : ~{chunk_size} rows each")
+    print(f"[MASTER] ➕ Remainder rows  : {remainder} (added to last chunk)\n")
+
+    chunks = []
+    start  = 0
+    for i in range(num_chunks):
+        # last chunk gets any leftover rows
+        end = start + chunk_size + (remainder if i == num_chunks - 1 else 0)
+        chunks.append(data_rows[start:end])
+        start = end
+
+    return header, chunks
+
+
+def send_chunk(worker_name, worker_url, chunk_id, header, chunk_lines):
+    """Send a chunk to a worker via HTTP POST."""
+    payload = header + "".join(chunk_lines)   # prepend header so worker has column names
+    print(f"[MASTER] 📤 Sending chunk #{chunk_id} → {worker_name}  ({len(chunk_lines)} rows)")
+
+    try:
+        response = requests.post(
+            f"{worker_url}/receive_chunk",
+            json={"chunk_id": chunk_id, "chunk_data": payload},
+            timeout=30
+        )
+        result = response.json()
+        print(f"[MASTER] ✅ {worker_name} confirmed receipt: {result['rows_recv']} rows")
+        return True
+    except Exception as e:
+        print(f"[MASTER] ❌ Failed to send to {worker_name}: {e}")
+        return False
+
+
+def main():
+    hostname = socket.gethostname()
+    ip       = socket.gethostbyname(hostname)
+    print("=" * 55)
+    print(f"  HADOOP-LIKE MASTER NODE")
+    print(f"  Hostname : {hostname}  |  IP : {ip}")
+    print("=" * 55)
+
+    # 1. Wait for workers
+    wait_for_workers()
+
+    # 2. Read + split the file
+    if not os.path.exists(DATA_FILE):
+        print(f"[MASTER] ❌ File not found: {DATA_FILE}")
+        print("[MASTER]    Make sure data.csv is in the project root.")
+        sys.exit(1)
+
+    header, chunks = read_and_split_file(DATA_FILE, num_chunks=len(WORKERS))
+
+    # 3. Send each chunk to its worker
+    worker_list = list(WORKERS.items())
+    print("[MASTER] 🚀 Starting chunk distribution...\n")
+
+    results = []
+    for i, (chunk_lines) in enumerate(chunks):
+        worker_name, worker_url = worker_list[i]
+        success = send_chunk(worker_name, worker_url, chunk_id=i+1, header=header, chunk_lines=chunk_lines)
+        results.append((worker_name, success))
+        time.sleep(0.5)
+
+    # 4. Summary
+    print("\n" + "=" * 55)
+    print("  DISTRIBUTION SUMMARY")
+    print("=" * 55)
+    for name, ok in results:
+        status = "✅ SUCCESS" if ok else "❌ FAILED"
+        print(f"  {name:10s}  →  {status}")
+    print("=" * 55)
+    print("[MASTER] Job complete. Master staying alive...\n")
+
+    while True:
+        time.sleep(60)
+
+
+if __name__ == "__main__":
+    main()
+```
+
+---
+
+## Step 6 — Update `docker-compose.yml`
+
+Replace your entire `docker-compose.yml` with this updated version that installs Flask, mounts the data file, and uses the correct startup commands:
+
+```yaml
+version: "3.8"
+
+networks:
+  hadoop_net:
+    driver: bridge
+
+services:
+
+  master:
+    image: python:3.11-slim
+    container_name: hadoop-master
+    hostname: master
+    networks:
+      - hadoop_net
+    volumes:
+      - ./scripts:/scripts
+      - ./data.csv:/data/data.csv   # mount your CSV into the container
+    working_dir: /scripts
+    command: >
+      bash -c "
+        pip install -q flask requests &&
+        echo '=== MASTER NODE STARTED ===' &&
+        sleep 10 &&
+        python3 master.py
+      "
+
+  worker1:
+    image: python:3.11-slim
+    container_name: hadoop-worker1
+    hostname: worker1
+    networks:
+      - hadoop_net
+    volumes:
+      - ./scripts:/scripts
+    working_dir: /scripts
+    command: >
+      bash -c "
+        pip install -q flask requests &&
+        echo '=== WORKER 1 STARTED ===' &&
+        python3 worker.py worker1
+      "
+
+  worker2:
+    image: python:3.11-slim
+    container_name: hadoop-worker2
+    hostname: worker2
+    networks:
+      - hadoop_net
+    volumes:
+      - ./scripts:/scripts
+    working_dir: /scripts
+    command: >
+      bash -c "
+        pip install -q flask requests &&
+        echo '=== WORKER 2 STARTED ===' &&
+        python3 worker.py worker2
+      "
+
+  worker3:
+    image: python:3.11-slim
+    container_name: hadoop-worker3
+    hostname: worker3
+    networks:
+      - hadoop_net
+    volumes:
+      - ./scripts:/scripts
+    working_dir: /scripts
+    command: >
+      bash -c "
+        pip install -q flask requests &&
+        echo '=== WORKER 3 STARTED ===' &&
+        python3 worker.py worker3
+      "
+```
+
+---
+
+## Step 7 — Download Your Data File
+
+Run this in your `hadoop-cluster/` folder to grab a solid dataset:
+
+```bash
+curl -L "https://raw.githubusercontent.com/datasciencedojo/datasets/master/titanic.csv" -o data.csv
+```
+
+This gives you a clean 891-row CSV with columns like `Name`, `Age`, `Fare`, `Survived` — great for demonstrating chunking.
+
+---
+
+## Step 8 — Run the Cluster
+
+```bash
+docker compose up
+```
+
+**What you'll see:**
+1. All 3 workers boot and start their Flask servers on port 5000
+2. Master waits (via health checks) until all workers are alive
+3. Master reads `data.csv`, splits into 3 equal chunks
+4. Master sends each chunk via HTTP POST to the correct worker
+5. Each worker logs the chunk it received + a preview of the rows
+
+---
+
+## Step 9 — Expected Output
+
+```
+hadoop-worker1  | [WORKER1] 🚀 Worker node starting...
+hadoop-worker1  | [WORKER1]    Listening on port 5000...
+
+hadoop-master   | === MASTER NODE STARTED ===
+hadoop-master   | [MASTER] ⏳ Waiting for all workers...
+hadoop-master   | [MASTER] ✅ worker1 is UP
+hadoop-master   | [MASTER] ✅ worker2 is UP
+hadoop-master   | [MASTER] ✅ worker3 is UP
+hadoop-master   | [MASTER] 📂 Reading file: /data/data.csv
+hadoop-master   | [MASTER] 📊 Total data rows : 891
+hadoop-master   | [MASTER] ✂️  Chunk size      : ~297 rows each
+hadoop-master   | [MASTER] 📤 Sending chunk #1 → worker1
+hadoop-master   | [MASTER] ✅ worker1 confirmed receipt: 297 rows
+hadoop-master   | [MASTER] 📤 Sending chunk #2 → worker2
+...
+```
+
+---
+
+## How This Maps to Real Hadoop (for your writeup)
+
+| Real Hadoop | Your Simulation |
+|---|---|
+| **NameNode** | `master.py` — splits and distributes data |
+| **DataNodes** | `worker.py` — Flask servers receiving blocks |
+| **HDFS Blocks** | CSV chunks sent as JSON over HTTP |
+| **Heartbeat/Health** | `/health` endpoint polled by master |
+| **Network** | Docker bridge `hadoop_net` |
+| **RPC Communication** | Python `requests` HTTP POST |
+
+Let me know if you want to add a **MapReduce step** where workers process their chunk and send results back to the master!
+
+-----------------------------------------------------------------------------------------------------------------------------------------------
+-----------------------------------------------------------------------------------------------------------------------------------------------
+
+QUERY
+
+Create a simple Flask API for the Worker nodes. When it receives data from the Master, it should perform a word count and return the result as JSON.
+
+Phase 3: The MapReduce Flow
+This is the "heart" of the assignment.
+
+Map Phase (Workers): Each worker receives a chunk, counts the words (or performs a sum), and holds the result.
+
+Reduce Phase (Master): The Master requests the results from all workers and adds them together.
+
+guide me like you do before manual steps to perform this further
+
+RESPONSE
+
+Here's your complete Phase 3 MapReduce implementation guide.
+
+---
+
+## What You're Building
+
+```
+Master sends chunk → Worker maps (word count) → Master reduces (combines all results)
+```
+
+```
+master.py  ──chunk──▶  worker1.py  ──result──▶
+           ──chunk──▶  worker2.py  ──result──▶  master.py (REDUCE)
+           ──chunk──▶  worker3.py  ──result──▶
+```
+
+---
+
+## Step 1 — Replace `scripts/worker.py`
+
+Completely overwrite your existing `worker.py` with this:
+
+```python
+import sys
+import socket
+from collections import Counter
+from flask import Flask, request, jsonify
+import re
+
+app = Flask(__name__)
+
+worker_name   = sys.argv[1] if len(sys.argv) > 1 else "worker_unknown"
+stored_result = {}   # holds the word count after MAP phase
+
+# ─────────────────────────────────────────────
+#  HEALTH CHECK
+# ─────────────────────────────────────────────
+@app.route("/health", methods=["GET"])
+def health():
+    return jsonify({"status": "alive", "worker": worker_name}), 200
+
+
+# ─────────────────────────────────────────────
+#  MAP PHASE  —  receive chunk, run word count
+# ─────────────────────────────────────────────
+@app.route("/receive_chunk", methods=["POST"])
+def receive_chunk():
+    global stored_result
+
+    data       = request.get_json()
+    chunk_id   = data.get("chunk_id")
+    chunk_data = data.get("chunk_data", "")
+
+    print(f"\n[{worker_name.upper()}] 📥 Chunk #{chunk_id} received")
+    print(f"[{worker_name.upper()}] ✂️  Running MAP (word count)...")
+
+    # ── MAP: tokenise and count every word ──
+    words       = re.findall(r"[a-zA-Z]+", chunk_data.lower())
+    word_counts = dict(Counter(words))
+
+    stored_result = {
+        "chunk_id"   : chunk_id,
+        "word_counts": word_counts,
+        "total_words": len(words),
+        "unique_words": len(word_counts),
+    }
+
+    # top-5 preview in the log
+    top5 = sorted(word_counts.items(), key=lambda x: x[1], reverse=True)[:5]
+    print(f"[{worker_name.upper()}] ✅ MAP complete")
+    print(f"[{worker_name.upper()}]    Total words  : {len(words)}")
+    print(f"[{worker_name.upper()}]    Unique words : {len(word_counts)}")
+    print(f"[{worker_name.upper()}]    Top-5        : {top5}")
+
+    return jsonify({
+        "status"     : "mapped",
+        "worker"     : worker_name,
+        "chunk_id"   : chunk_id,
+        "total_words": len(words),
+    }), 200
+
+
+# ─────────────────────────────────────────────
+#  REDUCE PHASE  —  master asks for results
+# ─────────────────────────────────────────────
+@app.route("/get_result", methods=["GET"])
+def get_result():
+    if not stored_result:
+        return jsonify({"status": "no_data", "worker": worker_name}), 404
+
+    print(f"[{worker_name.upper()}] 📤 Sending MAP result to Master (REDUCE phase)")
+    return jsonify({
+        "status" : "ok",
+        "worker" : worker_name,
+        **stored_result
+    }), 200
+
+
+# ─────────────────────────────────────────────
+if __name__ == "__main__":
+    hostname = socket.gethostname()
+    ip       = socket.gethostbyname(hostname)
+    print(f"\n[{worker_name.upper()}] 🚀 Worker starting | {hostname} | {ip} | port 5000\n")
+    app.run(host="0.0.0.0", port=5000, debug=False)
+```
+
+---
+
+## Step 2 — Replace `scripts/master.py`
+
+Completely overwrite your existing `master.py` with this:
+
+```python
+import os, sys, time, socket, requests
+from collections import Counter
+
+# ── CONFIG ────────────────────────────────────────────────────────────────
+DATA_FILE   = "/data/data.csv"
+WORKERS     = {
+    "worker1": "http://worker1:5000",
+    "worker2": "http://worker2:5000",
+    "worker3": "http://worker3:5000",
+}
+RETRY_LIMIT = 10
+RETRY_DELAY = 3
+# ──────────────────────────────────────────────────────────────────────────
+
+
+def banner(title):
+    print("\n" + "═" * 56)
+    print(f"  {title}")
+    print("═" * 56)
+
+
+# ── STEP 1: wait for workers ───────────────────────────────────────────────
+def wait_for_workers():
+    banner("PHASE 0 — HEALTH CHECK")
+    for name, url in WORKERS.items():
+        for attempt in range(1, RETRY_LIMIT + 1):
+            try:
+                r = requests.get(f"{url}/health", timeout=3)
+                if r.status_code == 200:
+                    print(f"  ✅  {name} is UP  ({url})")
+                    break
+            except requests.exceptions.ConnectionError:
+                pass
+            print(f"  ⏳  {name} attempt {attempt}/{RETRY_LIMIT} — retrying in {RETRY_DELAY}s...")
+            time.sleep(RETRY_DELAY)
+        else:
+            print(f"  ❌  {name} never responded. Exiting.")
+            sys.exit(1)
+
+
+# ── STEP 2: read + split CSV ───────────────────────────────────────────────
+def read_and_split(filepath, num_chunks):
+    banner("PHASE 1 — READ & SPLIT FILE")
+    if not os.path.exists(filepath):
+        print(f"  ❌ File not found: {filepath}")
+        sys.exit(1)
+
+    with open(filepath, "r", encoding="utf-8", errors="replace") as f:
+        lines = f.readlines()
+
+    header    = lines[0]
+    data_rows = lines[1:]
+    total     = len(data_rows)
+    size      = total // num_chunks
+    remainder = total  % num_chunks
+
+    print(f"  📂  File       : {filepath}")
+    print(f"  📊  Total rows : {total}")
+    print(f"  ✂️   Chunk size : ~{size} rows each  (remainder {remainder} → last chunk)")
+
+    chunks, start = [], 0
+    for i in range(num_chunks):
+        end = start + size + (remainder if i == num_chunks - 1 else 0)
+        chunks.append(data_rows[start:end])
+        start = end
+    return header, chunks
+
+
+# ── STEP 3: MAP — send chunks ──────────────────────────────────────────────
+def distribute_chunks(header, chunks):
+    banner("PHASE 2 — MAP  (send chunks to workers)")
+    worker_list = list(WORKERS.items())
+    for i, chunk_lines in enumerate(chunks):
+        name, url = worker_list[i]
+        payload   = header + "".join(chunk_lines)
+        print(f"\n  📤  Sending chunk #{i+1} → {name}  ({len(chunk_lines)} rows)")
+        try:
+            r      = requests.post(f"{url}/receive_chunk",
+                                   json={"chunk_id": i+1, "chunk_data": payload},
+                                   timeout=30)
+            result = r.json()
+            print(f"  ✅  {name} mapped {result['total_words']:,} total words")
+        except Exception as e:
+            print(f"  ❌  {name} error: {e}")
+        time.sleep(0.5)
+
+
+# ── STEP 4: REDUCE — collect + merge ──────────────────────────────────────
+def reduce_results():
+    banner("PHASE 3 — REDUCE  (collect results from workers)")
+    global_counts = Counter()
+    total_words   = 0
+
+    for name, url in WORKERS.items():
+        try:
+            r    = requests.get(f"{url}/get_result", timeout=10)
+            data = r.json()
+
+            worker_counts = Counter(data["word_counts"])
+            global_counts += worker_counts
+            total_words   += data["total_words"]
+
+            print(f"\n  📥  {name}")
+            print(f"       Words in chunk  : {data['total_words']:>8,}")
+            print(f"       Unique in chunk : {data['unique_words']:>8,}")
+
+        except Exception as e:
+            print(f"  ❌  Could not get result from {name}: {e}")
+
+    return global_counts, total_words
+
+
+# ── STEP 5: display final results ─────────────────────────────────────────
+def display_final(global_counts, total_words):
+    banner("FINAL REDUCED RESULT")
+    print(f"  📊  Total words across ALL chunks : {total_words:,}")
+    print(f"  📚  Total unique words (global)   : {len(global_counts):,}")
+
+    top20 = global_counts.most_common(20)
+    print(f"\n  🏆  Top 20 most frequent words:")
+    print(f"  {'Rank':<6} {'Word':<20} {'Count':>8}")
+    print(f"  {'─'*6} {'─'*20} {'─'*8}")
+    for rank, (word, count) in enumerate(top20, 1):
+        bar = "█" * min(count // 5, 30)
+        print(f"  {rank:<6} {word:<20} {count:>8,}  {bar}")
+
+    banner("CLUSTER JOB COMPLETE ✅")
+    print("  Master node staying alive...\n")
+
+
+# ── MAIN ──────────────────────────────────────────────────────────────────
+def main():
+    hostname = socket.gethostname()
+    ip       = socket.gethostbyname(hostname)
+    banner(f"HADOOP-LIKE MASTER NODE  |  {hostname}  |  {ip}")
+
+    wait_for_workers()
+    header, chunks  = read_and_split(DATA_FILE, num_chunks=len(WORKERS))
+    distribute_chunks(header, chunks)
+
+    print("\n  ⏳  Waiting 3s for workers to finish mapping...")
+    time.sleep(3)
+
+    global_counts, total_words = reduce_results()
+    display_final(global_counts, total_words)
+
+    while True:
+        time.sleep(60)
+
+
+if __name__ == "__main__":
+    main()
+```
+
+---
+
+## Step 3 — No changes needed to `docker-compose.yml`
+
+Your existing `docker-compose.yml` from the previous step works as-is. Just remove the `version: "3.8"` line at the top to clear the warning:
+
+```yaml
+# delete this line ↓
+version: "3.8"
+```
+
+---
+
+## Step 4 — Run It
+
+```bash
+docker compose down
+docker compose up
+```
+
+The `down` first ensures your containers restart fresh with the new scripts.
+
+---
+
+## Step 5 — Expected Output
+
+You'll see the full MapReduce flow play out in sequence:
+
+```
+═══════════════════════════════════════════════
+  PHASE 0 — HEALTH CHECK
+═══════════════════════════════════════════════
+  ✅  worker1 is UP
+  ✅  worker2 is UP
+  ✅  worker3 is UP
+
+═══════════════════════════════════════════════
+  PHASE 1 — READ & SPLIT FILE
+═══════════════════════════════════════════════
+  📂  File       : /data/data.csv
+  📊  Total rows : 891
+  ✂️   Chunk size : ~297 rows each
+
+═══════════════════════════════════════════════
+  PHASE 2 — MAP  (send chunks to workers)
+═══════════════════════════════════════════════
+  📤  Sending chunk #1 → worker1  (297 rows)
+  ✅  worker1 mapped 3,847 total words
+  📤  Sending chunk #2 → worker2  (297 rows)
+  ✅  worker2 mapped 3,901 total words
+  📤  Sending chunk #3 → worker3  (297 rows)
+  ✅  worker3 mapped 3,756 total words
+
+═══════════════════════════════════════════════
+  PHASE 3 — REDUCE  (collect results from workers)
+═══════════════════════════════════════════════
+  📥  worker1    Words: 3,847   Unique: 1,203
+  📥  worker2    Words: 3,901   Unique: 1,189
+  📥  worker3    Words: 3,756   Unique: 1,166
+
+═══════════════════════════════════════════════
+  FINAL REDUCED RESULT
+═══════════════════════════════════════════════
+  📊  Total words  : 11,504
+  📚  Unique words : 2,847
+
+  🏆  Top 20 most frequent words:
+  Rank   Word                    Count
+  ────── ──────────────────────  ──────
+  1      mr                        757  ████████████████...
+  2      miss                      182  ████████...
+  3      the                       177  ████████...
+  ...
+```
+
+---
+
+## How Each Phase Maps to Real Hadoop
+
+| Your Code | Real Hadoop |
+|---|---|
+| `master.py` reads + splits CSV | **InputFormat** splits HDFS blocks |
+| `POST /receive_chunk` | **Mapper task** assigned to a DataNode |
+| `Counter(words)` in worker | **map()** function emitting key-value pairs |
+| `GET /get_result` | **Shuffle & Sort** phase pulling mapper output |
+| `global_counts += worker_counts` | **reduce()** merging all key-value pairs |
+| Final `top20` printed by master | **OutputFormat** writing to HDFS |
+
+Your full MapReduce simulation is now complete. Let me know if you'd like to add a **web dashboard** to visualize the word count results in a browser!
+
+
+

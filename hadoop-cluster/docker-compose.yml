@@ -1,0 +1,71 @@
+networks:
+  hadoop_net:
+    driver: bridge
+
+services:
+
+  master:
+    image: python:3.11-slim
+    container_name: hadoop-master
+    hostname: master
+    networks:
+      - hadoop_net
+    volumes:
+      - ./scripts:/scripts
+      - ./data.csv:/data/data.csv
+    working_dir: /scripts
+    command: >
+      bash -c "
+        pip install -q flask requests &&
+        echo '=== MASTER NODE STARTED ===' &&
+        sleep 15 &&
+        python3 -u master.py 2>&1
+      "
+
+  worker1:
+    image: python:3.11-slim
+    container_name: hadoop-worker1
+    hostname: worker1
+    networks:
+      - hadoop_net
+    volumes:
+      - ./scripts:/scripts
+    working_dir: /scripts
+    command: >
+      bash -c "
+        pip install -q flask requests &&
+        echo '=== WORKER 1 STARTED ===' &&
+        python3 worker.py worker1
+      "
+
+  worker2:
+    image: python:3.11-slim
+    container_name: hadoop-worker2
+    hostname: worker2
+    networks:
+      - hadoop_net
+    volumes:
+      - ./scripts:/scripts
+    working_dir: /scripts
+    command: >
+      bash -c "
+        pip install -q flask requests &&
+        echo '=== WORKER 2 STARTED ===' &&
+        python3 worker.py worker2
+      "
+
+  worker3:
+    image: python:3.11-slim
+    container_name: hadoop-worker3
+    hostname: worker3
+    networks:
+      - hadoop_net
+    volumes:
+      - ./scripts:/scripts
+    working_dir: /scripts
+    command: >
+      bash -c "
+        pip install -q flask requests &&
+        echo '=== WORKER 3 STARTED ===' &&
+        python3 worker.py worker3
+      "
